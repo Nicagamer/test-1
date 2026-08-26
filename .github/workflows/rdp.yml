@@ -1,4 +1,4 @@
-name: SSH Access (persistente)
+name: SSH Access (Cloudflare Tunnel)
 
 on:
   workflow_dispatch:
@@ -21,12 +21,45 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Setup tmate session (detached)
-        uses: mxschmitt/action-tmate@v3
-        with:
-          detached: true   # No bloquea el workflow
-
-      - name: Keep session alive
+      - name: Install OpenSSH server and set password
         run: |
-          echo "La sesión SSH sigue activa. Puedes reconectarte usando la información mostrada en el paso anterior."
-          sleep 19800   # 5.5 horas
+          sudo apt update
+          sudo apt install -y openssh-server
+          sudo service ssh start
+          echo "runner:tupassword" | sudo chpasswd   # Cambia 'tupassword' por la contraseña que quieras
+
+      - name: Download cloudflared
+        run: |
+          curl -L https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-linux-amd64 -o cloudflared
+          chmod +x cloudflared
+
+      - name: Start cloudflared tunnel for SSH
+        run: |
+          ./cloudflared tunnel --url ssh://localhost:22 --logfile $GITHUB_WORKSPACE/cloudflared.log &
+
+      - name: Get SSH connection info and keep alive
+        run: |
+          # Esperar a que el túnel genere la URL
+          for i in {1..30}; do
+            if grep -q "trycloudflare.com" $GITHUB_WORKSPACE/cloudflared.log; then
+              break
+            fi
+            sleep 5
+          done
+
+          url=$(grep -o 'ssh://[a-zA-Z0-9-]*\.trycloudflare\.com' $GITHUB_WORKSPACE/cloudflared.log | head -1)
+          if [ -z "$url" ]; then
+            echo "No se pudo obtener la URL del túnel"
+            exit 1
+          fi
+
+          # Extraer solo el host (sin ssh://)
+          host=$(echo $url | sed 's|ssh://||')
+          echo "================================================"
+          echo " Conexión SSH lista:"
+          echo "   ssh runner@$host"
+          echo "   Contraseña: tupassword"
+          echo "================================================"
+
+          # Mantener el runner vivo durante 5.5 horas (330 minutos)
+          sleep 19800
