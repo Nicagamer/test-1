@@ -1,4 +1,4 @@
-name: SSH Access (tmate)
+name: SSH Access (Cloudflare Tunnel corregido)
 
 on:
   workflow_dispatch:
@@ -21,12 +21,47 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Setup tmate session (detached)
-        uses: mxschmitt/action-tmate@v3
-        with:
-          detached: true   # No bloquea el workflow
-
-      - name: Keep session alive
+      - name: Install OpenSSH server and set password
         run: |
-          echo "Sesión SSH activa. Puedes reconectarte usando la URL mostrada en el paso anterior."
-          sleep 19800   # 5.5 horas
+          sudo apt update
+          sudo apt install -y openssh-server
+          sudo service ssh start
+          echo "runner:tupassword" | sudo chpasswd
+
+      - name: Download cloudflared
+        run: |
+          curl -L https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-linux-amd64 -o cloudflared
+          chmod +x cloudflared
+
+      - name: Start cloudflared tunnel for SSH
+        run: |
+          ./cloudflared tunnel --url ssh://localhost:22 --logfile $GITHUB_WORKSPACE/cloudflared.log &
+
+      - name: Get SSH connection info and keep alive
+        run: |
+          # Esperar a que aparezca la URL https en el log
+          for i in {1..30}; do
+            if grep -q "trycloudflare.com" $GITHUB_WORKSPACE/cloudflared.log; then
+              break
+            fi
+            sleep 5
+          done
+
+          # Extraer subdominio de la URL https
+          subdomain=$(grep -o 'https://[a-zA-Z0-9-]*\.trycloudflare\.com' $GITHUB_WORKSPACE/cloudflared.log | head -1 | sed 's|https://||')
+          if [ -z "$subdomain" ]; then
+            echo "No se pudo obtener el subdominio"
+            cat $GITHUB_WORKSPACE/cloudflared.log
+            exit 1
+          fi
+
+          echo "================================================"
+          echo " Conexión SSH lista:"
+          echo "   ssh -o ProxyCommand=\"cloudflared access ssh --hostname %h\" runner@$subdomain"
+          echo "   Contraseña: tupassword"
+          echo "================================================"
+          echo "Nota: Necesitas tener cloudflared instalado en tu máquina local."
+          echo "Descárgalo desde: https://developers.cloudflare.com/cloudflare-one/connections/connect-apps/install-and-setup/installation/"
+
+          # Mantener vivo 5.5 horas
+          sleep 19800
