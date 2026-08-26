@@ -1,4 +1,4 @@
-name: SSH Access (con persistencia)
+name: SSH Access (persistente)
 
 on:
   workflow_dispatch:
@@ -15,7 +15,7 @@ concurrency:
 jobs:
   ssh:
     runs-on: ubuntu-latest
-    timeout-minutes: 360   # Máximo 6 horas
+    timeout-minutes: 360
 
     steps:
       - name: Checkout repository
@@ -24,11 +24,9 @@ jobs:
       - name: Setup tmate session (detached)
         uses: mxschmitt/action-tmate@v3
         with:
-          limit-access-to-actor: true   # Solo el usuario que lanzó el workflow (si es manual)
-          detach: true                  # No bloquea el workflow; permite que continúe
+          detached: true   # No bloquea el workflow
 
       - name: Keep session alive
         run: |
           echo "La sesión SSH sigue activa. Puedes reconectarte usando la información mostrada en el paso anterior."
-          # Mantener vivo durante 330 minutos (5.5 horas), puedes ajustar
-          sleep 19800
+          sleep 19800   # 5.5 horas
